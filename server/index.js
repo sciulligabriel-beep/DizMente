@@ -137,19 +137,50 @@ Regras:
 - confidence deve ser "baixa", "moderada" ou "alta". Seja conservador.
 Formato:
 {"verdict":"REAL|FAKE|ENGANOSO|INCONCLUSIVO","confidence":"baixa|moderada|alta","summary":"explicação curta em português","points":["evidência concreta"],"caveats":["limitação relevante"],"usedSources":[1]}`;
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
-    }),
-    signal: timeout(55000),
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const requestBody = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = data?.error?.message || `Gemini retornou HTTP ${response.status}`;
-    throw new Error(String(message).slice(0, 300));
+
+  // Gemini pode retornar 429/503 durante picos temporários. Repetir apenas
+  // esses erros; falhas permanentes devem ser mostradas imediatamente.
+  let response;
+  let data = {};
+  const retryable = new Set([429, 500, 502, 503, 504]);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: requestBody,
+        signal: timeout(30000),
+      });
+      data = await response.json().catch(() => ({}));
+    } catch (error) {
+      const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+      if (!timedOut || attempt === 2) {
+        throw timedOut
+          ? new Error("O Gemini demorou demais para responder após 3 tentativas. Tente novamente em alguns minutos.")
+          : error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+      continue;
+    }
+
+    if (response.ok) break;
+    if (!retryable.has(response.status) || attempt === 2) {
+      const message = data?.error?.message || `Gemini retornou HTTP ${response.status}`;
+      const busy = response.status === 429 || response.status === 503;
+      throw new Error(busy
+        ? "O Gemini está temporariamente sobrecarregado ou atingiu o limite gratuito. Aguarde um pouco e tente novamente."
+        : String(message).slice(0, 300));
+    }
+    const retryAfter = Number(response.headers.get("retry-after"));
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 8000)
+      : 1200 * (attempt + 1);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
   const result = parseJson(text);
