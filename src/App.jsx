@@ -32,7 +32,11 @@ const VERDICT_META = {
   "Checagem publicada encontrada": { icon: FileSearch, tone: "warn", label: "Checagem publicada encontrada" },
 };
 
-function getMeterState(result) {\n  if (result?.signal === "real") return { position: "real", label: `Sinal: Real · confiança ${result.confidence || "não informada"}`, note: "As evidências recuperadas foram avaliadas como favoráveis à alegação. Abra as fontes para conferir o contexto." };\n  if (result?.signal === "fake") return { position: "fake", label: `Sinal: Fake · confiança ${result.confidence || "não informada"}`, note: "As evidências recuperadas foram avaliadas como contrárias à alegação. Abra as fontes para conferir o contexto." };\n  if (result?.signal === "mixed") return { position: "center", label: "Sinal: Enganoso", note: "A avaliação identificou contexto omitido ou informações parcialmente corretas. Confira as evidências e ressalvas." };\n  if (result?.verdict === "INCONCLUSIVO") return { position: "center", label: "Sem evidências suficientes", note: "A busca não trouxe evidências suficientes para um veredito responsável." };
+function getMeterState(result) {
+  if (result?.signal === "real") return { position: "real", label: `Sinal: Real · confiança ${result.confidence || "não informada"}`, note: "As evidências recuperadas foram avaliadas como favoráveis à alegação. Abra as fontes para conferir o contexto." };
+  if (result?.signal === "fake") return { position: "fake", label: `Sinal: Fake · confiança ${result.confidence || "não informada"}`, note: "As evidências recuperadas foram avaliadas como contrárias à alegação. Abra as fontes para conferir o contexto." };
+  if (result?.signal === "mixed") return { position: "center", label: "Sinal: Enganoso", note: "A avaliação identificou contexto omitido ou informações parcialmente corretas. Confira as evidências e ressalvas." };
+  if (result?.verdict === "INCONCLUSIVO") return { position: "center", label: "Sem evidências suficientes", note: "A busca não trouxe evidências suficientes para um veredito responsável." };
   const checks = (result?.sources || []).filter((source) => ["factcheck", "potential_factcheck"].includes(source.kind) && source.rating);
   const ratings = checks.map((source) => String(source.rating).toLocaleLowerCase("pt-BR"));
   if (!ratings.length) return { position: "center", label: "Sem classificação confirmada", note: "A pesquisa encontrou referências, mas não uma checagem com classificação clara. O indicador fica no centro: resultados de busca, sozinhos, não comprovam se a alegação é real ou fake." };
@@ -111,7 +115,8 @@ export default function App() {
 
   const meta = result ? (VERDICT_META[result.verdict] || VERDICT_META["Não verificável com as evidências encontradas"]) : null;
   const VerdictIcon = meta?.icon;
-  const sources = result?.sources || [];\n  const citedUrls = new Set((result?.citedSources || []).map((source) => source.url));
+  const sources = result?.sources || [];
+  const citedUrls = new Set((result?.citedSources || []).map((source) => source.url));
   const meter = result ? getMeterState(result) : null;
 
   return (
