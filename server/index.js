@@ -14,7 +14,7 @@ const PORT = Number(process.env.PORT || 3001);
 app.use(cors());
 app.use(express.json({ limit: "32kb" }));
 
-const timeout = (ms) => AbortSignal.timeout(ms);
+const timeout = (ms) => AbortSignal.timeout(ms);\n\nfunction timeoutMessage(stage, ms) {\n  return new Error(`Tempo limite excedido durante ${stage} (${Math.round(ms / 1000)}s). Tente novamente.`);\n}
 
 function normalizeUrl(value) {
   try {
@@ -88,11 +88,11 @@ async function searchWeb(claim) {
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       query: String(claim).slice(0, 1200),
-      search_depth: "advanced", topic: "general", max_results: 8,
+      search_depth: "basic", topic: "general", max_results: 5,
       include_answer: false, include_raw_content: false, include_images: false,
       include_published_date: true, country: "brazil",
     }),
-    signal: timeout(20000),
+    signal: timeout(35000),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.detail || data?.message || `Tavily retornou HTTP ${response.status}`);
@@ -110,7 +110,7 @@ function parseJson(text) {
 async function analyzeWithGemini(claim, sources) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new Error("GEMINI_API_KEY não está configurada no Render.");
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash";
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
   const evidence = sources.map((s, i) => ({
     id: i + 1, title: s.title, publisher: s.publisher, url: s.url,
     date: s.date, excerpt: s.snippet,
@@ -140,7 +140,7 @@ Formato:
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
     }),
-    signal: timeout(30000),
+    signal: timeout(55000),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -185,7 +185,7 @@ app.post("/api/analyze", async (req, res) => {
   claim = claim.slice(0, 10000);
 
   try {
-    const sources = await searchWeb(claim);
+    let sources;\n    try { sources = await searchWeb(claim); }\n    catch (error) { if (error?.name === "TimeoutError" || error?.name === "AbortError") throw timeoutMessage("a busca na Tavily", 35000); throw error; }
     if (!sources.length) {
       return res.json({
         claim: article?.title || claim, article: article ? { url: article.url, title: article.title } : undefined,
@@ -198,7 +198,7 @@ app.post("/api/analyze", async (req, res) => {
         disclaimer: "A análise é automatizada e pode errar. Confira as fontes originais.",
       });
     }
-    const ai = await analyzeWithGemini(claim, sources);
+    let ai;\n    try { ai = await analyzeWithGemini(claim, sources); }\n    catch (error) { if (error?.name === "TimeoutError" || error?.name === "AbortError") throw timeoutMessage("a análise do Gemini", 55000); throw error; }
     const signal = ai.verdict === "REAL" ? "real" : ai.verdict === "FAKE" ? "fake" : ai.verdict === "ENGANOSO" ? "mixed" : "unknown";
     res.json({
       claim: article?.title || claim, article: article ? { url: article.url, title: article.title } : undefined,
