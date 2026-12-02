@@ -14,7 +14,11 @@ const PORT = Number(process.env.PORT || 3001);
 app.use(cors());
 app.use(express.json({ limit: "32kb" }));
 
-const timeout = (ms) => AbortSignal.timeout(ms);\n\nfunction timeoutMessage(stage, ms) {\n  return new Error(`Tempo limite excedido durante ${stage} (${Math.round(ms / 1000)}s). Tente novamente.`);\n}
+const timeout = (ms) => AbortSignal.timeout(ms);
+
+function timeoutMessage(stage, ms) {
+  return new Error(`Tempo limite excedido durante ${stage} (${Math.round(ms / 1000)}s). Tente novamente.`);
+}
 
 function normalizeUrl(value) {
   try {
@@ -185,7 +189,9 @@ app.post("/api/analyze", async (req, res) => {
   claim = claim.slice(0, 10000);
 
   try {
-    let sources;\n    try { sources = await searchWeb(claim); }\n    catch (error) { if (error?.name === "TimeoutError" || error?.name === "AbortError") throw timeoutMessage("a busca na Tavily", 35000); throw error; }
+    let sources;
+    try { sources = await searchWeb(claim); }
+    catch (error) { if (error?.name === "TimeoutError" || error?.name === "AbortError") throw timeoutMessage("a busca na Tavily", 35000); throw error; }
     if (!sources.length) {
       return res.json({
         claim: article?.title || claim, article: article ? { url: article.url, title: article.title } : undefined,
@@ -198,7 +204,9 @@ app.post("/api/analyze", async (req, res) => {
         disclaimer: "A análise é automatizada e pode errar. Confira as fontes originais.",
       });
     }
-    let ai;\n    try { ai = await analyzeWithGemini(claim, sources); }\n    catch (error) { if (error?.name === "TimeoutError" || error?.name === "AbortError") throw timeoutMessage("a análise do Gemini", 55000); throw error; }
+    let ai;
+    try { ai = await analyzeWithGemini(claim, sources); }
+    catch (error) { if (error?.name === "TimeoutError" || error?.name === "AbortError") throw timeoutMessage("a análise do Gemini", 55000); throw error; }
     const signal = ai.verdict === "REAL" ? "real" : ai.verdict === "FAKE" ? "fake" : ai.verdict === "ENGANOSO" ? "mixed" : "unknown";
     res.json({
       claim: article?.title || claim, article: article ? { url: article.url, title: article.title } : undefined,
