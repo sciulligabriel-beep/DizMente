@@ -50,7 +50,7 @@ function getMeterState(result) {
   return { position: "center", label: "Sinal misto", note: "As avaliações encontradas são mistas ou não podem ser mapeadas com segurança. Leia as fontes originais antes de concluir." };
 }
 
-function SourceCard({ source, index }) {
+function SourceCard({ source, index, citedUrls }) {
   const title = source.title || source.publisher || source.url;
   let hostname = "Fonte externa";
   try { hostname = new URL(source.url).hostname.replace(/^www\./, ""); } catch {}
@@ -230,7 +230,7 @@ export default function App() {
 
             {result.article?.url && <div className="detail-card"><h3><Globe2 size={18} /> Notícia analisada</h3><p>{result.article.title || result.article.url}</p><a href={result.article.url} target="_blank" rel="noreferrer">Abrir notícia original <ExternalLink size={13} /></a></div>}
             <div className="sources-heading"><div><h2>Fontes e evidências</h2><p>As fontes aparecem com o site, trecho e classificação quando disponível. Abra para conferir o contexto original.</p></div><span className="source-count">{sources.length} {sources.length === 1 ? "fonte" : "fontes"}</span></div>
-            {sources.length > 0 ? <div className="sources-list">{sources.map((source, index) => <SourceCard key={`${source.url}-${index}`} source={source} index={index} />)}</div> : <div className="no-sources"><CircleHelp size={20} /><div><strong>Nenhuma fonte direta foi retornada nesta busca</strong><p>Isso não prova que a afirmação seja verdadeira ou falsa. A busca pode estar indisponível ou não ter encontrado resultados para esses termos. Tente uma frase mais específica ou abra a busca manual.</p>{result.searchUrls?.map((url, index) => <p key={url}><a href={url} target="_blank" rel="noreferrer">{index === 0 ? "Pesquisar no Google Notícias" : "Pesquisar na web"} <ExternalLink size={13} /></a></p>)}</div></div>}
+            {sources.length > 0 ? <div className="sources-list">{sources.map((source, index) => <SourceCard key={`${source.url}-${index}`} source={source} index={index} citedUrls={citedUrls} />)}</div> : <div className="no-sources"><CircleHelp size={20} /><div><strong>Nenhuma fonte direta foi retornada nesta busca</strong><p>Isso não prova que a afirmação seja verdadeira ou falsa. A busca pode estar indisponível ou não ter encontrado resultados para esses termos. Tente uma frase mais específica ou abra a busca manual.</p>{result.searchUrls?.map((url, index) => <p key={url}><a href={url} target="_blank" rel="noreferrer">{index === 0 ? "Pesquisar no Google Notícias" : "Pesquisar na web"} <ExternalLink size={13} /></a></p>)}</div></div>}
             <div className="result-disclaimer"><ShieldCheck size={17} /><p><strong>Importante:</strong> esta análise é um apoio à checagem, não uma garantia de verdade. A pesquisa não cobre literalmente toda a internet; confira datas, autoria, contexto e as fontes originais antes de compartilhar.</p></div>
             <button className="reset-button" onClick={() => { setResult(null); setError(""); setClaim(""); document.getElementById("claim-input")?.focus(); }}>Analisar outra informação <ArrowUpRight size={16} /></button>
           </section>
