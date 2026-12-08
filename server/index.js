@@ -175,7 +175,7 @@ Formato:
 
     const googleMessage = String(data?.error?.message || `Gemini retornou HTTP ${response.status}`);
     const googleStatus = String(data?.error?.status || "UNKNOWN");
-    const quotaExhausted = /quota.*(exceed|limit)|daily.*limit|per.day/i.test(googleMessage);
+    const quotaExhausted = /exceeded.*quota|quota.*(exceed|limit)|daily.*limit|per.day/i.test(googleMessage);
     const retryable = response.status === 503 || response.status === 500 ||
       response.status === 502 || response.status === 504 ||
       (response.status === 429 && !quotaExhausted);
