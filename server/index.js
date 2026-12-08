@@ -114,7 +114,7 @@ function parseJson(text) {
 async function analyzeWithGemini(claim, sources) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new Error("GEMINI_API_KEY não está configurada no Render.");
-  const model = "gemini-3.8-flash";
+  const model = "gemini-3.6-flash";
   const evidence = sources.map((s, i) => ({
     id: i + 1, title: s.title, publisher: s.publisher, url: s.url,
     date: s.date, excerpt: s.snippet,
