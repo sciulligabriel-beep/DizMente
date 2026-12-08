@@ -114,7 +114,7 @@ function parseJson(text) {
 async function analyzeWithGemini(claim, sources) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new Error("GEMINI_API_KEY não está configurada no Render.");
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.6-flash";
   const evidence = sources.map((s, i) => ({
     id: i + 1, title: s.title, publisher: s.publisher, url: s.url,
     date: s.date, excerpt: s.snippet,
@@ -137,49 +137,81 @@ Regras:
 - confidence deve ser "baixa", "moderada" ou "alta". Seja conservador.
 Formato:
 {"verdict":"REAL|FAKE|ENGANOSO|INCONCLUSIVO","confidence":"baixa|moderada|alta","summary":"explicação curta em português","points":["evidência concreta"],"caveats":["limitação relevante"],"usedSources":[1]}`;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  // A chave vai no cabeçalho, não na URL, para não aparecer em logs de endereço.
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const requestBody = JSON.stringify({
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
   });
 
-  // Gemini pode retornar 429/503 durante picos temporários. Repetir apenas
-  // esses erros; falhas permanentes devem ser mostradas imediatamente.
   let response;
   let data = {};
-  const retryable = new Set([429, 500, 502, 503, 504]);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: requestBody,
         signal: timeout(30000),
       });
       data = await response.json().catch(() => ({}));
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+      console.error("Gemini network error", {
+        model, attempt: attempt + 1, errorName: error?.name || "Error",
+        message: String(error?.message || "Falha de rede").slice(0, 250),
+      });
       if (!timedOut || attempt === 2) {
         throw timedOut
           ? new Error("O Gemini demorou demais para responder após 3 tentativas. Tente novamente em alguns minutos.")
-          : error;
+          : new Error("Não foi possível conectar à API do Gemini. Verifique a conexão do servidor e tente novamente.");
       }
-      await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+      const waitMs = Math.min(1000 * (2 ** attempt) + Math.floor(Math.random() * 400), 10000);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
       continue;
     }
 
     if (response.ok) break;
-    if (!retryable.has(response.status) || attempt === 2) {
-      const message = data?.error?.message || `Gemini retornou HTTP ${response.status}`;
-      const busy = response.status === 429 || response.status === 503;
-      throw new Error(busy
-        ? "O Gemini está temporariamente sobrecarregado ou atingiu o limite gratuito. Aguarde um pouco e tente novamente."
-        : String(message).slice(0, 300));
+
+    const googleMessage = String(data?.error?.message || `Gemini retornou HTTP ${response.status}`);
+    const googleStatus = String(data?.error?.status || "UNKNOWN");
+    const quotaExhausted = /quota.*(exceed|limit)|daily.*limit|per.day/i.test(googleMessage);
+    const retryable = response.status === 503 || response.status === 500 ||
+      response.status === 502 || response.status === 504 ||
+      (response.status === 429 && !quotaExhausted);
+    const retryAfterHeader = Number(response.headers.get("retry-after"));
+    const requestId = response.headers.get("x-request-id") ||
+      response.headers.get("x-goog-request-id") || null;
+
+    console.error("Gemini API response error", {
+      model,
+      httpStatus: response.status,
+      googleStatus,
+      googleMessage: googleMessage.slice(0, 350),
+      attempt: attempt + 1,
+      requestId,
+      serverTiming: response.headers.get("server-timing"),
+    });
+
+    if (!retryable || attempt === 2) {
+      if (response.status === 404) {
+        throw new Error(`O modelo Gemini "${model}" não foi encontrado (HTTP 404). Confira o valor de GEMINI_MODEL no Render.`);
+      }
+      if (response.status === 429) {
+        throw new Error(quotaExhausted
+          ? "A cota gratuita do Gemini foi esgotada para esse período (HTTP 429). Aguarde a renovação da cota."
+          : "O Gemini recebeu solicitações demais (HTTP 429). Aguarde alguns instantes e tente novamente.");
+      }
+      if (response.status === 503) {
+        throw new Error("O serviço do Gemini está temporariamente sobrecarregado (HTTP 503). Tente novamente mais tarde.");
+      }
+      throw new Error(`A API do Gemini retornou HTTP ${response.status}: ${googleMessage.slice(0, 220)}`);
     }
-    const retryAfter = Number(response.headers.get("retry-after"));
-    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
-      ? Math.min(retryAfter * 1000, 8000)
-      : 1200 * (attempt + 1);
+
+    const backoffMs = Math.min(1000 * (2 ** attempt) + Math.floor(Math.random() * 400), 10000);
+    const waitMs = Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+      ? Math.min(retryAfterHeader * 1000, 15000)
+      : backoffMs;
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
